@@ -154,7 +154,7 @@ class TreeList:
         #Case 2 : node doesn't have left son
         curr = node
         parent = node.parent
-        while parent and curr == parent.left2:
+        while parent and curr == parent.left:
             curr = parent
             parent = parent.parent
 
@@ -170,7 +170,44 @@ class TreeList:
         For an invalid index, return None as the node and count the path
         through the virtual gap. An empty tree has search_time 1.
         """
-        pass
+        #Edge case : Empty tree
+        if self.root is None or not self.root.is_real_node():
+            return (None, 1)
+        
+        #Case 1 : i is not in expected range
+        if i < 0 or i >=self.root.size:
+            curr = self.root
+            nodes_visited = 0
+            while curr is not None and curr.is_real_node():
+                nodes_visited += 1
+                
+                #Sub-case 1.a : i < 0 - failed search to leftmost son
+                if i < 0:
+                    curr = curr.left
+                #Sub-case 1.a : i >= list length - failed search to rightmost son
+                else:
+                    curr = curr.right
+            
+            #for failed search - nodes visited (edges + 1) + 1
+            return (None, nodes_visited + 1)
+        
+        # Case 2 : i is in valid range
+        curr = self.root
+        nodes_visited = 0
+        while curr is not None and curr.is_real_node():
+            nodes_visited += 1
+            left_size = curr.left.size if curr.left is not None and curr.left.is_real_node() else 0
+            if i < left_size:
+                curr = curr.left
+            elif i == left_size:
+                #succesful search
+                return (curr, nodes_visited)
+            else:
+                i -= left_size + 1
+                curr = curr.right
+        
+        #failed search
+        return (None, nodes_visited + 1)
 
     def finger_retrieve(self, i: int) -> tuple[AVLNode | None, int]:
         """Return (node, search_time) for index i, starting at the first node.
