@@ -1,0 +1,197 @@
+"""Part A starter for the AVL tree list assignment.
+
+Use Python 3.15.2. Complete the constructors and implement each method
+marked with pass. Keep the supplied method
+signatures and fields. You may add helper methods and fields.
+"""
+
+# username1 - naamaa1
+# id1       - 326245321
+# name1     - Naama Adi
+# username2 - lianbartal
+# id2       - 325717080
+# name2     - Lian Bar-Tal
+
+
+class AVLNode:
+    """A real AVL node or the shared virtual node."""
+
+    def __init__(self, value: str | None):
+        """Store value and initialize the node's links, height, and size."""
+        self.value = value
+        self.left = None
+        self.right = None
+        self.parent = None
+        self.height = -1
+        self.size = 0
+        # TODO Set the links, height, and size for your real and virtual nodes.
+
+    def is_real_node(self) -> bool:
+        """Return True for a real node and False for the virtual node."""
+        return self.value is not None
+
+
+class TreeList:
+    """A zero-indexed list backed by an AVL tree.
+
+    Eager trees maintain every subtree size. Lazy trees may leave the stored
+    sizes on the left spine stale and use the finger methods for indexed
+    retrieval and insertion.
+    """
+
+    def __init__(self, is_lazy: bool):
+        """Initialize an empty tree with one shared virtual node."""
+        # is_lazy is True for a lazy tree and False for an eager (not lazy) tree.
+        self.is_lazy = is_lazy
+        self.virtual_node = AVLNode(None)
+        self.root = self.virtual_node
+        self._first = None
+        self._last = None
+        self._size = 0
+
+
+    def _update_height(self, node : AVLNode):
+        left_h = node.left.height if node.left._is_real_node() else -1
+        right_h = node.right.height if node.right._is_real_node() else -1
+        node.height = 1 + max(left_h, right_h)
+
+    def _update_size(self, node : AVLNode):
+        return 1 + node.left.size + node.right. size
+
+    def _balance_factor(self, node : AVLNode):
+        return node.left.height - node.right.height
+
+    def _rotate_left(self, node : AVLNode):
+
+
+    def _rotate_right(self, node : AVLNode):
+        pass
+
+    def _successor(self, node : AVLNode):
+        #Case 1 : node has right son
+        if node.right is not None:
+            curr = node.right
+            while curr.left is not None:
+                curr = curr.left
+            return curr
+
+        #Case 2 : node doesn't have right son
+        curr = node
+        parent = node.parent
+        while parent and curr == parent.right:
+            curr = parent
+            parent= parent.parent
+
+        return parent
+
+
+    def _predecessor(self, node : AVLNode):
+        #Case 1 : node has left son
+        if node.left is not None:
+            curr = node.left
+            while curr.right is not None:
+                curr = curr.right
+            return curr
+
+        #Case 2 : node doesn't have left son
+        curr = node
+        parent = node.parent
+        while parent and curr == parent.left2:
+            curr = parent
+            parent = parent.parent
+
+        return parent
+
+    def length(self) -> int:
+        """Return the number of items."""
+        return self._size
+
+    def retrieve(self, i: int) -> tuple[AVLNode | None, int]:
+        """Return (node, search_time), searching from the root.
+
+        For an invalid index, return None as the node and count the path
+        through the virtual gap. An empty tree has search_time 1.
+        """
+        pass
+
+    def finger_retrieve(self, i: int) -> tuple[AVLNode | None, int]:
+        """Return (node, search_time) for index i, starting at the first node.
+
+        Use the same conventions as retrieve for missing indices and empty trees.
+        """
+        pass
+
+    def insert(self, i: int, s: str) -> tuple[AVLNode, int, int, int, int]:
+        """Insert value s at index i, starting the search at the root.
+
+        Return (node, search_time, rotations, upwards_traversals, size_updates).
+        The node in the result is the newly inserted node.
+        """
+        pass
+
+    def finger_insert(self, i: int, s: str) -> tuple[AVLNode, int, int, int, int]:
+        """Insert value s at index i, starting the search at the first node.
+
+        Return the same five items as insert.
+        """
+        pass
+
+    def delete(self, x: AVLNode):
+        """Delete the given node by reference."""
+
+        pass
+
+    def _in_order(self, node: AVLNode | None, process) -> bool:
+        # Base case: empty or virtual node - no need to perform process, so continue.
+        if node is None or not node.is_real_node():
+            return True
+
+        # Left subtree case: stop immediately if a match/halt happened on the left.
+        if not self._in_order(node.left, process):
+            return False
+
+        # Current node case: apply process. if it requests a halt, skip the right subtree.
+        if not process(node):
+            return False
+
+        # Right subtree case: propagate whether traversal should continue from the right.
+        return self._in_order(node.right, process)
+    def list_to_array(self) -> list[str]:
+        """Return values in index order."""
+        output_array = []
+        self._in_order(self.root, lambda node: output_array.append(node.value) or True)
+        return output_array
+
+
+    def first(self) -> AVLNode | None:
+        """Return the first node, or None if empty."""
+        return self._first
+
+    def last(self) -> AVLNode | None:
+        """Return the last node, or None if empty."""
+        return self._last
+
+    def get_root(self) -> AVLNode | None:
+        """return the root of the tree"""
+        return self.root
+
+    def get_height(self) -> int:
+        """Return the tree height, or -1 if empty."""
+        return self.root.height
+
+    def search(self, val: str) -> int:
+        """Return the first index containing val, or -1 if absent."""
+        index = 0
+        final = -1
+        def search_index(node):
+            nonlocal final, index
+            if node.value == val:
+                final = index
+                return False
+            index += 1
+            return True
+        self._in_order(self.root, search_index)
+        return final
+
+
+
