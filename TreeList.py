@@ -50,22 +50,80 @@ class TreeList:
         self._size = 0
 
 
-    def _update_height(self, node : AVLNode):
-        left_h = node.left.height if node.left._is_real_node() else -1
-        right_h = node.right.height if node.right._is_real_node() else -1
+    def _update_height(self, node: AVLNode):
+        left_h = node.left.height if node.left is not None and node.left.is_real_node() else -1
+        right_h = node.right.height if node.right is not None and node.right.is_real_node() else -1
         node.height = 1 + max(left_h, right_h)
 
-    def _update_size(self, node : AVLNode):
-        return 1 + node.left.size + node.right. size
+    def _update_size(self, node: AVLNode):
+        left_size = node.left.size if node.left is not None and node.left.is_real_node() else 0
+        right_size = node.right.size if node.right is not None and node.right.is_real_node() else 0
+        node.size = 1 + left_size + right_size
 
-    def _balance_factor(self, node : AVLNode):
-        return node.left.height - node.right.height
+    def _balance_factor(self, node: AVLNode):
+        left_h = node.left.height if node.left is not None and node.left.is_real_node() else -1
+        right_h = node.right.height if node.right is not None and node.right.is_real_node() else -1
+        return left_h - right_h
 
-    def _rotate_left(self, node : AVLNode):
+    def _rotate_left(self, node: AVLNode):
+        new_root = node.right
+        if new_root is None or not new_root.is_real_node():
+            raise ValueError("Left rotation requires a real right child")
 
+        parent = node.parent
+        mid = new_root.left
 
-    def _rotate_right(self, node : AVLNode):
-        pass
+        node.right = mid
+        if mid is not None and mid.is_real_node():
+            mid.parent = node
+
+        new_root.left = node
+        node.parent = new_root
+
+        new_root.parent = parent
+        if parent is None:
+            self.root = new_root
+        elif parent.left is node:
+            parent.left = new_root
+        else:
+            parent.right = new_root
+
+        self._update_height(node)
+        self._update_height(new_root)
+        self._update_size(node)
+        self._update_size(new_root)
+
+        return new_root
+
+    def _rotate_right(self, node: AVLNode):
+        new_root = node.left
+        if new_root is None or not new_root.is_real_node():
+            raise ValueError("Right rotation requires a real left child")
+
+        parent = node.parent
+        mid = new_root.right
+
+        node.left = mid
+        if mid is not None and mid.is_real_node():
+            mid.parent = node
+
+        new_root.right = node
+        node.parent = new_root
+
+        new_root.parent = parent
+        if parent is None:
+            self.root = new_root
+        elif parent.left is node:
+            parent.left = new_root
+        else:
+            parent.right = new_root
+
+        self._update_height(node)
+        self._update_height(new_root)
+        self._update_size(node)
+        self._update_size(new_root)
+
+        return new_root
 
     def _successor(self, node : AVLNode):
         #Case 1 : node has right son
