@@ -184,7 +184,7 @@ class TreeList:
                 #Sub-case 1.a : i < 0 - failed search to leftmost son
                 if i < 0:
                     curr = curr.left
-                #Sub-case 1.a : i >= list length - failed search to rightmost son
+                #Sub-case 1.b : i >= list length - failed search to rightmost son
                 else:
                     curr = curr.right
             
@@ -214,7 +214,75 @@ class TreeList:
 
         Use the same conventions as retrieve for missing indices and empty trees.
         """
-        pass
+        #Edge case : Empty tree
+        if self._first is None or not self._first.is_real_node():
+            return (None, 1)
+        #Case 1 : i is not in expected range
+        #Sub-case 1.a : i < 0 - failed search to leftmost son (starting in leftmost son)
+        if i < 0:
+            return (None, 2)   
+        #Sub-case 1.b : i >= list length - failed search starting in first to last
+        curr = self._first
+        nodes_visited = 1
+        prev_size = 1 if curr.size  <= 0 else curr.size
+        
+        if i >= self._size:    
+            #ascend to root
+            while curr.parent is not None and curr.parent.is_real_node():
+                parent = curr.parent
+                nodes_visited += 1
+                
+                #handling is lazy size calculations
+                if self.is_lazy and parent.left is curr:
+                    right_size = parent.right.size if parent.right is not None and parent.right.is_real_node() else 0
+                    parent.size = 1 + prev_size + right_size
+                curr = parent
+                prev_size = curr.size
+            
+            #descend down rightmose route
+            while curr.right is not None and curr.right.is_real_node():
+                curr = curr.right
+                nodes_visited += 1
+            return (None, nodes_visited +1)
+
+        #Case 2 - i is in valid range. climb from first until subtree size >= i
+        offset = i
+        while curr.parent is not None and curr.parent.is_real_node():
+            parent = curr.parent
+            nodes_visited += 1
+            
+            if self.is_lazy and parent.left is curr:
+                right_size = parent.right.size if parent.right is not None and parent.right.is_real_node() else 0
+                parent.size = 1 + prev_size + right_size
+            
+            if parent.right is curr:
+                left_size = parent.left.size if parent.left is not None and parent.left.is_real_node() else 0
+                offset += left_size + 1
+            
+            curr = parent
+            prev_size = curr.size
+            
+            if curr.size > offset:
+                break
+        
+        #Descend inside finger tree
+        while curr is not None and curr.is_real_node():
+            left_size = curr.left.size if curr.left is not None and curr.left.is_real_node() else 0
+        
+            if offset < left_size:
+                curr = curr.left
+                if curr is not None and curr.is_real_node():
+                    nodes_visited += 1
+            elif offset == left_size:
+                return (curr, nodes_visited)
+            else:
+                offset -= left_size + 1
+                curr = curr.right
+                if curr is not None and curr.is_real_node():
+                    nodes_visited += 1
+
+        return (None, nodes_visited + 1)
+        
 
     def insert(self, i: int, s: str) -> tuple[AVLNode, int, int, int, int]:
         """Insert value s at index i, starting the search at the root.
