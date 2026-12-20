@@ -164,6 +164,28 @@ class TreeList:
         """Return the number of items."""
         return self._size
 
+    def _path_node_count(self, start: AVLNode, target: AVLNode) -> int:
+        """Count nodes on the simple path between start and target, including both."""
+        distances: dict[AVLNode, int] = {}
+        curr = start
+        distance = 0
+
+        while curr is not None and curr.is_real_node():
+            distances[curr] = distance
+            curr = curr.parent
+            distance += 1
+
+        curr = target
+        target_distance = 0
+        while curr is not None and curr not in distances:
+            curr = curr.parent
+            target_distance += 1
+
+        if curr is None:
+            raise ValueError("Nodes are not in the same tree")
+
+        return distances[curr] + target_distance + 1
+
     def retrieve(self, i: int) -> tuple[AVLNode | None, int]:
         """Return (node, search_time), searching from the root.
 
@@ -221,16 +243,21 @@ class TreeList:
         #Sub-case 1.a : i < 0 - failed search to leftmost son (starting in leftmost son)
         if i < 0:
             return (None, 2)   
+
         #Sub-case 1.b : i >= list length - failed search starting in first to last
         curr = self._first
-        nodes_visited = 1
-        prev_size = 1 if curr.size  <= 0 else curr.size
+        # In lazy mode, the minimum's stored size may be wrong. It has no
+        # real left child, so its size is one plus its right subtree's size.
+        if self.is_lazy:
+            right_size = curr.right.size if curr.right is not None and curr.right.is_real_node() else 0
+            curr.size = 1 + right_size
+
+            prev_size = curr.size
         
         if i >= self._size:    
             #ascend to root
             while curr.parent is not None and curr.parent.is_real_node():
                 parent = curr.parent
-                nodes_visited += 1
                 
                 #handling is lazy size calculations
                 if self.is_lazy and parent.left is curr:
@@ -242,14 +269,12 @@ class TreeList:
             #descend down rightmose route
             while curr.right is not None and curr.right.is_real_node():
                 curr = curr.right
-                nodes_visited += 1
-            return (None, nodes_visited +1)
+            return (None, self._path_node_count(self._first,curr) + 1)
 
         #Case 2 - i is in valid range. climb from first until subtree size >= i
         offset = i
         while curr.parent is not None and curr.parent.is_real_node():
             parent = curr.parent
-            nodes_visited += 1
             
             if self.is_lazy and parent.left is curr:
                 right_size = parent.right.size if parent.right is not None and parent.right.is_real_node() else 0
@@ -264,24 +289,23 @@ class TreeList:
             
             if curr.size > offset:
                 break
-        
+
+        last_real_node = curr
         #Descend inside finger tree
         while curr is not None and curr.is_real_node():
+            last_real_node = curr
             left_size = curr.left.size if curr.left is not None and curr.left.is_real_node() else 0
         
             if offset < left_size:
                 curr = curr.left
-                if curr is not None and curr.is_real_node():
-                    nodes_visited += 1
             elif offset == left_size:
-                return (curr, nodes_visited)
+                return (curr, self._path_node_count(self._first, curr))
             else:
                 offset -= left_size + 1
                 curr = curr.right
-                if curr is not None and curr.is_real_node():
-                    nodes_visited += 1
 
-        return (None, nodes_visited + 1)
+
+        return (None, self._path_node_count(self._first,last_real_node) + 1)
         
 
     def insert(self, i: int, s: str) -> tuple[AVLNode, int, int, int, int]:
