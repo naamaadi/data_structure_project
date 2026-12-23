@@ -19,9 +19,9 @@ class AVLNode:
     def __init__(self, value: str | None):
         """Store value and initialize the node's links, height, and size."""
         self.value = value
-        self.left = None
-        self.right = None
-        self.parent = None
+        self.left: AVLNode | None = None
+        self.right: AVLNode | None = None
+        self.parent: AVLNode | None = None
         self.height = -1
         self.size = 0
         # TODO Set the links, height, and size for your real and virtual nodes.
@@ -127,9 +127,9 @@ class TreeList:
 
     def _successor(self, node : AVLNode):
         #Case 1 : node has right son
-        if node.right is not None:
+        if node.right is not None and node.right.is_real_node():
             curr = node.right
-            while curr.left is not None:
+            while curr.left is not None and curr.left.is_real_node():
                 curr = curr.left
             return curr
 
@@ -145,9 +145,9 @@ class TreeList:
 
     def _predecessor(self, node : AVLNode):
         #Case 1 : node has left son
-        if node.left is not None:
+        if node.left is not None and node.left.is_real_node():
             curr = node.left
-            while curr.right is not None:
+            while curr.right is not None and curr.right.is_real_node():
                 curr = curr.right
             return curr
 
@@ -185,7 +185,116 @@ class TreeList:
             raise ValueError("Nodes are not in the same tree")
 
         return distances[curr] + target_distance + 1
+    
+    def _create_node(self, value: str) -> AVLNode:
+        """Create a real leaf whose children are the shared virtual node."""
+        node = AVLNode(value)
+        node.left = self.virtual_node
+        node.right = self.virtual_node
+        node.height = 0
+        node.size = 1
+        return node
+    
+    def _rebalance_after_insert(self, parent: AVLNode | None) -> tuple[int, int, int]:
+        """Rebalance and update sizes from parent up to the root.
 
+        Return (rotations, upwards_traversals, size_updates).
+        """
+        rotations = 0
+        upwards_traversals = 0
+        size_updates = 0
+        y = parent
+
+        # Phase 1: climb while balancing
+        while y is not None:
+            old_height = y.height
+            self._update_size(y)
+            bf = self._balance_factor(y)
+
+            if abs(bf) == 2:
+                if bf == 2:
+                    left_child = y.left
+                    if left_child is None or not left_child.is_real_node():
+                        raise RuntimeError("Left-heavy node must have a real left child")
+                    if self._balance_factor(left_child) == -1:
+                        self._rotate_left(left_child)
+                        rotations += 1
+                    new_root = self._rotate_right(y)
+                else:
+                    right_child = y.right
+                    if right_child is None or not right_child.is_real_node():
+                        raise RuntimeError("Right-heavy node must have a real right child")
+                    if self._balance_factor(right_child) == 1:
+                        self._rotate_right(right_child)
+                        rotations += 1
+                    new_root = self._rotate_left(y)
+
+                rotations += 1
+                y = new_root.parent
+                break
+
+            self._update_height(y)
+            if y.height == old_height:
+                break
+
+            upwards_traversals += 1
+            y = y.parent
+
+        # Phase 2: only sizes are left to update
+        while y is not None:
+            self._update_size(y)
+            size_updates += 1
+            y = y.parent
+
+        return rotations, upwards_traversals, size_updates
+    
+    def _replace_node(self, old: AVLNode, new: AVLNode):
+        """Put new in old's place under old's parent."""
+        parent = old.parent
+        if parent is None:
+            self.root = new
+        elif parent.left is old:
+            parent.left = new
+        else:
+            parent.right = new
+
+        if new.is_real_node():
+            new.parent = parent
+    
+    def _rebalance_after_delete(self, y: AVLNode | None):
+        """Rebalance and update sizes from y up to the root."""
+        # Phase 1: balance until a subtree keeps its old height
+        while y is not None:
+            old_height = y.height
+            self._update_size(y)
+            bf = self._balance_factor(y)
+
+            if bf == 2:
+                left_child = y.left
+                if left_child is None or not left_child.is_real_node():
+                    raise RuntimeError("Left-heavy node must have a real left child")
+                if self._balance_factor(left_child) == -1:
+                    self._rotate_left(left_child)
+                y = self._rotate_right(y)
+            elif bf == -2:
+                right_child = y.right
+                if right_child is None or not right_child.is_real_node():
+                    raise RuntimeError("Right-heavy node must have a real right child")
+                if self._balance_factor(right_child) == 1:
+                    self._rotate_right(right_child)
+                y = self._rotate_left(y)
+            else:
+                self._update_height(y)
+
+            if y.height == old_height:
+                break
+            y = y.parent
+
+        # Phase 2: only sizes are left to update
+        while y is not None:
+            self._update_size(y)
+            y = y.parent
+            
     def retrieve(self, i: int) -> tuple[AVLNode | None, int]:
         """Return (node, search_time), searching from the root.
 
@@ -257,8 +366,7 @@ class TreeList:
         if i >= self._size:    
             #ascend to root
             while curr.parent is not None and curr.parent.is_real_node():
-                parent = curr.parent
-                
+                parent = curr.parent                
                 #handling is lazy size calculations
                 if self.is_lazy and parent.left is curr:
                     right_size = parent.right.size if parent.right is not None and parent.right.is_real_node() else 0
@@ -314,19 +422,174 @@ class TreeList:
         Return (node, search_time, rotations, upwards_traversals, size_updates).
         The node in the result is the newly inserted node.
         """
-        pass
+        curr = self.root
+        parent = None
+        went_left = False
+        index = i
+        search_time = 1
+
+        while curr is not None and curr.is_real_node():
+            parent = curr
+            left = curr.left
+            right = curr.right
+            if left is None or right is None:
+                raise RuntimeError("Real AVL nodes must have two children")
+            left_size = left.size if left.is_real_node() else 0
+            search_time += 1
+            if index <= left_size:
+                curr = left
+                went_left = True
+            else:
+                index -= left_size + 1
+                curr = right
+                went_left = False
+        
+        #insert new node
+        new_node = self._create_node(s)
+        new_node.parent = parent
+
+        if parent is None:
+            self.root = new_node
+        elif went_left:
+            parent.left = new_node
+        else:
+            parent.right = new_node
+        
+        #update _first, _last, _size
+        if i == 0:
+            self._first = new_node
+        if i == self._size:
+            self._last = new_node
+        self._size += 1
+        
+        rotations, upwards_traversals, size_updates = self._rebalance_after_insert(parent)
+        return new_node, search_time, rotations, upwards_traversals, size_updates
+               
 
     def finger_insert(self, i: int, s: str) -> tuple[AVLNode, int, int, int, int]:
         """Insert value s at index i, starting the search at the first node.
 
         Return the same five items as insert.
         """
-        pass
+        if i < 0 or i > self._size:
+            raise IndexError("Insertion index out of range")
+
+        if self._size == 0:
+            new_node = self._create_node(s)
+            self.root = new_node
+            self._first = new_node
+            self._last = new_node
+            self._size = 1
+            return new_node, 1, 0, 0, 0
+
+        curr = self._first
+        if curr is None or not curr.is_real_node():
+            raise RuntimeError("A non-empty tree must have a real first node")
+
+        search_time = 1
+        left = curr.left
+        right = curr.right
+        if left is None or right is None:
+            raise RuntimeError("Real AVL nodes must have two children")
+        left_size = left.size if left.is_real_node() else 0
+        right_size = right.size if right.is_real_node() else 0
+        curr_size = left_size + 1 + right_size
+
+        while i > curr_size and curr.parent is not None:
+            parent = curr.parent
+            if parent.left is not curr:
+                raise RuntimeError("The first node must be in each ancestor's left subtree")
+
+            curr = parent
+            search_time += 1
+            left = curr.left
+            right = curr.right
+            if left is None or right is None:
+                raise RuntimeError("Real AVL nodes must have two children")
+            left_size = curr_size
+            right_size = right.size if right.is_real_node() else 0
+            curr_size = left_size + 1 + right_size
+
+        parent = None
+        went_left = False
+        index = i
+
+        while curr.is_real_node():
+            parent = curr
+            left = curr.left
+            right = curr.right
+            if left is None or right is None:
+                raise RuntimeError("Real AVL nodes must have two children")
+            left_size = left.size if left.is_real_node() else 0
+
+            if index <= left_size:
+                curr = left
+                went_left = True
+            else:
+                index -= left_size + 1
+                curr = right
+                went_left = False
+            search_time += 1
+
+        new_node = self._create_node(s)
+        new_node.parent = parent
+        if parent is None:
+            self.root = new_node
+        elif went_left:
+            parent.left = new_node
+        else:
+            parent.right = new_node
+
+        if i == 0:
+            self._first = new_node
+        if i == self._size:
+            self._last = new_node
+        self._size += 1
+
+        rotations, upwards_traversals, size_updates = self._rebalance_after_insert(parent)
+        return new_node, search_time, rotations, upwards_traversals, size_updates
 
     def delete(self, x: AVLNode):
         """Delete the given node by reference."""
+        left = x.left
+        right = x.right
+        if left is None or right is None:
+            raise RuntimeError("Real AVL nodes must have two children")
 
-        pass
+        # Update list fields before changing any links
+        if x is self._first:
+            self._first = self._successor(x)
+        if x is self._last:
+            self._last = self._predecessor(x)
+        self._size -= 1
+
+        if left.is_real_node() and right.is_real_node():
+            # Two children: the successor takes x's place
+            y = self._successor(x)
+            if y is None:
+                raise RuntimeError("A node with a real right child must have a successor")
+            if y.parent is x:
+                start = y
+            else:
+                start = y.parent
+                successor_right = y.right
+                if successor_right is None:
+                    raise RuntimeError("Real AVL nodes must have two children")
+                self._replace_node(y, successor_right)
+                y.right = right
+                right.parent = y
+
+            self._replace_node(x, y)
+            y.left = left
+            left.parent = y
+            y.height = x.height
+        else:
+            # Leaf or one child: the child (maybe virtual) takes x's place
+            start = x.parent
+            child = left if left.is_real_node() else right
+            self._replace_node(x, child)
+
+        self._rebalance_after_delete(start)
 
     def _in_order(self, node: AVLNode | None, process) -> bool:
         # Base case: empty or virtual node - no need to perform process, so continue.
