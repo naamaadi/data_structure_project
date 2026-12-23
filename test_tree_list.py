@@ -17,7 +17,7 @@ class TreeListTests(unittest.TestCase):
         self.assertIs(tree.first(), expected_nodes[0] if expected_nodes else None)
         self.assertIs(tree.last(), expected_nodes[-1] if expected_nodes else None)
 
-        def inspect(node, expected_parent=None):
+        def inspect(node, expected_parent=None, on_left_spine=True):
             if not node.is_real_node():
                 self.assertIs(node, tree.virtual_node)
                 self.assertEqual(node.height, -1)
@@ -27,13 +27,15 @@ class TreeListTests(unittest.TestCase):
             self.assertIs(node.parent, expected_parent)
             self.assertIsNotNone(node.left)
             self.assertIsNotNone(node.right)
-            left_height, left_size = inspect(node.left, node)
-            right_height, right_size = inspect(node.right, node)
+            left_height, left_size = inspect(node.left, node, on_left_spine)
+            right_height, right_size = inspect(node.right, node, False)
             expected_height = 1 + max(left_height, right_height)
             expected_size = 1 + left_size + right_size
 
             self.assertEqual(node.height, expected_height)
-            self.assertEqual(node.size, expected_size)
+            # Lazy trees do not maintain sizes on the left spine.
+            if not (tree.is_lazy and on_left_spine):
+                self.assertEqual(node.size, expected_size)
             self.assertLessEqual(abs(left_height - right_height), 1)
             return expected_height, expected_size
 
@@ -42,16 +44,20 @@ class TreeListTests(unittest.TestCase):
         self.assertEqual(size, len(expected_nodes))
 
         for index, expected_node in enumerate(expected_nodes):
-            self.assertIs(tree.retrieve(index)[0], expected_node)
+            if not tree.is_lazy:
+                self.assertIs(tree.retrieve(index)[0], expected_node)
             self.assertIs(tree.finger_retrieve(index)[0], expected_node)
 
     def append_value(self, tree: TreeList, nodes: list, value: str, use_finger=False):
         index = len(nodes)
+        # Lazy trees only support the finger methods.
+        use_finger = use_finger or tree.is_lazy
         insert = tree.finger_insert if use_finger else tree.insert
         node, search_time, rotations, upwards, size_updates = insert(index, value)
 
         self.assertEqual(node.value, value)
-        self.assertIs(tree.retrieve(index)[0], node)
+        retrieve = tree.finger_retrieve if use_finger else tree.retrieve
+        self.assertIs(retrieve(index)[0], node)
         self.assertGreaterEqual(search_time, 1)
         self.assertGreaterEqual(rotations, 0)
         self.assertGreaterEqual(upwards, 0)
@@ -73,7 +79,7 @@ class TreeListTests(unittest.TestCase):
     def test_insert_methods_at_beginning_middle_and_end(self):
         operations = ((0, "b"), (0, "a"), (2, "d"), (2, "c"), (4, "e"))
         for is_lazy in (False, True):
-            for use_finger in (False, True):
+            for use_finger in ((True,) if is_lazy else (False, True)):
                 with self.subTest(is_lazy=is_lazy, use_finger=use_finger):
                     tree = TreeList(is_lazy)
                     nodes = []
@@ -126,10 +132,10 @@ class TreeListTests(unittest.TestCase):
         self.assertEqual(tree.finger_retrieve(-1), (None, 2))
         self.assertEqual(
             tree.finger_retrieve(3),
-            (None, tree._path_node_count(nodes[0], nodes[2]) + 1),
+            (None, 4),  # A -> B -> C -> virtual child
         )
 
-    def test_finger_retrieve_repairs_stale_left_spine_sizes(self):
+    def test_finger_retrieve_ignores_stale_left_spine_sizes(self):
         tree = TreeList(True)
         nodes = []
         for value in range(31):
@@ -286,7 +292,7 @@ class TreeListTests(unittest.TestCase):
                             value = f"{seed}:{step}"
                             insert = (
                                 tree.finger_insert
-                                if rng.random() < 0.5
+                                if is_lazy or rng.random() < 0.5
                                 else tree.insert
                             )
                             node, *_ = insert(index, value)

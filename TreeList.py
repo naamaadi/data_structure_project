@@ -164,28 +164,6 @@ class TreeList:
         """Return the number of items."""
         return self._size
 
-    def _path_node_count(self, start: AVLNode, target: AVLNode) -> int:
-        """Count nodes on the simple path between start and target, including both."""
-        distances: dict[AVLNode, int] = {}
-        curr = start
-        distance = 0
-
-        while curr is not None and curr.is_real_node():
-            distances[curr] = distance
-            curr = curr.parent
-            distance += 1
-
-        curr = target
-        target_distance = 0
-        while curr is not None and curr not in distances:
-            curr = curr.parent
-            target_distance += 1
-
-        if curr is None:
-            raise ValueError("Nodes are not in the same tree")
-
-        return distances[curr] + target_distance + 1
-    
     def _create_node(self, value: str) -> AVLNode:
         """Create a real leaf whose children are the shared virtual node."""
         node = AVLNode(value)
@@ -195,18 +173,26 @@ class TreeList:
         node.size = 1
         return node
     
-    def _rebalance_after_insert(self, parent: AVLNode | None) -> tuple[int, int, int]:
+    def _rebalance_after_insert(
+        self, parent: AVLNode | None, spine_node: AVLNode | None = None
+    ) -> tuple[int, int, int]:
         """Rebalance and update sizes from parent up to the root.
+
+        In lazy mode, spine_node is the lowest ancestor on the left spine. Sizes
+        are not maintained there, so the size updates stop before reaching it.
 
         Return (rotations, upwards_traversals, size_updates).
         """
         rotations = 0
         upwards_traversals = 0
         size_updates = 0
+        reached_spine = False
         y = parent
 
         # Phase 1: climb while balancing
         while y is not None:
+            if y is spine_node:
+                reached_spine = True
             old_height = y.height
             self._update_size(y)
             bf = self._balance_factor(y)
@@ -241,7 +227,7 @@ class TreeList:
             y = y.parent
 
         # Phase 2: only sizes are left to update
-        while y is not None:
+        while y is not None and not reached_spine and y is not spine_node:
             self._update_size(y)
             size_updates += 1
             y = y.parent
@@ -348,73 +334,42 @@ class TreeList:
         #Edge case : Empty tree
         if self._first is None or not self._first.is_real_node():
             return (None, 1)
-        #Case 1 : i is not in expected range
-        #Sub-case 1.a : i < 0 - failed search to leftmost son (starting in leftmost son)
+        #Case 1 : i < 0 - failed search to leftmost son (starting in leftmost son)
         if i < 0:
-            return (None, 2)   
+            return (None, 2)
 
-        #Sub-case 1.b : i >= list length - failed search starting in first to last
+        #Case 2 : climb from first until the subtree contains index i.
+        #For i >= list length the climb ends at the root.
+        #Left spine sizes may be stale in lazy mode, so compute them while climbing.
         curr = self._first
-        # In lazy mode, the minimum's stored size may be wrong. It has no
-        # real left child, so its size is one plus its right subtree's size.
-        if self.is_lazy:
-            right_size = curr.right.size if curr.right is not None and curr.right.is_real_node() else 0
-            curr.size = 1 + right_size
+        search_time = 1
+        left_size = 0
+        curr_size = 1 + curr.right.size
+        while i >= curr_size and curr.parent is not None:
+            curr = curr.parent
+            search_time += 1
+            left_size = curr_size
+            curr_size = left_size + 1 + curr.right.size
 
-            prev_size = curr.size
-        
-        if i >= self._size:    
-            #ascend to root
-            while curr.parent is not None and curr.parent.is_real_node():
-                parent = curr.parent                
-                #handling is lazy size calculations
-                if self.is_lazy and parent.left is curr:
-                    right_size = parent.right.size if parent.right is not None and parent.right.is_real_node() else 0
-                    parent.size = 1 + prev_size + right_size
-                curr = parent
-                prev_size = curr.size
-            
-            #descend down rightmose route
-            while curr.right is not None and curr.right.is_real_node():
-                curr = curr.right
-            return (None, self._path_node_count(self._first,curr) + 1)
+        if i == left_size:
+            return (curr, search_time)
 
-        #Case 2 - i is in valid range. climb from first until subtree size >= i
-        offset = i
-        while curr.parent is not None and curr.parent.is_real_node():
-            parent = curr.parent
-            
-            if self.is_lazy and parent.left is curr:
-                right_size = parent.right.size if parent.right is not None and parent.right.is_real_node() else 0
-                parent.size = 1 + prev_size + right_size
-            
-            if parent.right is curr:
-                left_size = parent.left.size if parent.left is not None and parent.left.is_real_node() else 0
-                offset += left_size + 1
-            
-            curr = parent
-            prev_size = curr.size
-            
-            if curr.size > offset:
-                break
-
-        last_real_node = curr
-        #Descend inside finger tree
-        while curr is not None and curr.is_real_node():
-            last_real_node = curr
-            left_size = curr.left.size if curr.left is not None and curr.left.is_real_node() else 0
-        
-            if offset < left_size:
+        #The target is to the right of curr, where all stored sizes are correct
+        index = i - left_size - 1
+        curr = curr.right
+        while curr.is_real_node():
+            search_time += 1
+            left_size = curr.left.size
+            if index < left_size:
                 curr = curr.left
-            elif offset == left_size:
-                return (curr, self._path_node_count(self._first, curr))
+            elif index == left_size:
+                return (curr, search_time)
             else:
-                offset -= left_size + 1
+                index -= left_size + 1
                 curr = curr.right
 
-
-        return (None, self._path_node_count(self._first,last_real_node) + 1)
-        
+        #failed search
+        return (None, search_time + 1)
 
     def insert(self, i: int, s: str) -> tuple[AVLNode, int, int, int, int]:
         """Insert value s at index i, starting the search at the root.
@@ -510,9 +465,19 @@ class TreeList:
             right_size = right.size if right.is_real_node() else 0
             curr_size = left_size + 1 + right_size
 
-        parent = None
-        went_left = False
-        index = i
+        # First step down uses the computed left_size, because the stored sizes
+        # on the left spine may be stale in lazy mode.
+        turn_node = curr
+        parent = turn_node
+        search_time += 1
+        if i <= left_size:
+            curr = left
+            went_left = True
+            index = i
+        else:
+            curr = right
+            went_left = False
+            index = i - left_size - 1
 
         while curr.is_real_node():
             parent = curr
@@ -546,7 +511,10 @@ class TreeList:
             self._last = new_node
         self._size += 1
 
-        rotations, upwards_traversals, size_updates = self._rebalance_after_insert(parent)
+        spine_node = turn_node if self.is_lazy else None
+        rotations, upwards_traversals, size_updates = self._rebalance_after_insert(
+            parent, spine_node
+        )
         return new_node, search_time, rotations, upwards_traversals, size_updates
 
     def delete(self, x: AVLNode):

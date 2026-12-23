@@ -178,8 +178,11 @@ class ExtendedTests(unittest.TestCase):
         nodes.insert(i, node)
         self.assertEqual(node.value, value)
         self.assertEqual(counters[:3], [search, rotations, upwards])
-        if not tree.is_lazy:
-            self.assertIn(counters[3], updates)
+        if tree.is_lazy:
+            # Ancestors on the left spine are never counted.
+            on_spine = len(gap) - len(gap.lstrip("L")) + 1
+            updates = {max(0, count - on_spine) for count in updates}
+        self.assertIn(counters[3], updates)
         self.assertEqual(shape(tree), model)
         return model
 
@@ -325,6 +328,11 @@ class ExtendedTests(unittest.TestCase):
                 else:
                     tree.delete(nodes.pop(rng.choice([0, rng.randrange(len(nodes))])))
                 self.check(tree, nodes)
+                # Nothing may rely on the stored left-spine sizes.
+                node = tree.first()
+                while node is not None:
+                    node.size = -1000
+                    node = node.parent
                 if nodes:
                     i = rng.randrange(len(nodes))
                     self.assertIs(tree.finger_retrieve(i)[0], nodes[i])
@@ -353,18 +361,14 @@ class ExtendedTests(unittest.TestCase):
                     self.check(tree, nodes)
                     self.assertLessEqual(tree.get_height(), 1.4405 * math.log2(count + 2))
 
-    # --- Known gaps. Remove @expectedFailure once the behavior is fixed. ---
-
-    @unittest.expectedFailure
-    def test_known_gap_lazy_insert_skips_left_spine_sizes(self):
+    def test_lazy_insert_skips_left_spine_sizes(self):
         # Every ancestor of a new first node is on the left spine, where a lazy
         # tree does not maintain sizes, so there is nothing to update.
         tree = TreeList(True)
         updates = [tree.finger_insert(0, str(k))[4] for k in range(50)]
         self.assertEqual(sum(updates), 0)
 
-    @unittest.expectedFailure
-    def test_known_gap_finger_retrieve_near_front_is_independent_of_n(self):
+    def test_finger_retrieve_near_front_is_independent_of_n(self):
         # A finger search costs O(log i), so i=1 must not get slower as n grows.
         def accesses(count):
             tree, _ = self.build(range(count))
