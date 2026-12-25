@@ -1,4 +1,4 @@
-"""Experiment 1 of Part B (questions 2-5). Not part of the submitted code.
+"""Experiments 1 and 2 of Part B (questions 2-6). Not part of the submitted code.
 
     python experiments.py --quick          short trial run with small sizes
     python experiments.py -q 2             question 2, all five structures
@@ -34,6 +34,7 @@ TITLES = {
     3: "Question 3: insertions at the beginning",
     4: "Question 4: insertions at the end",
     5: "Question 5: insertions at random indices",
+    6: "Question 6: experiment 2, random insertions and deletions",
 }
 TREE_COLUMNS = ["גובה העץ", "מספר הגלגולים", 'סה"כ שינויי הגובה', "עידכוני size"]
 OPS, MS = "זמן ריצה (בפעולות)", "זמן ריצה (במילישניות)"
@@ -43,13 +44,16 @@ NOT_RUN = "לא הורץ"
 # --- The two simple list implementations ---
 
 class ArrayList:
-    """A Python list is an array: insert shifts every later cell."""
+    """A Python list is an array: insert and delete shift every later cell."""
 
     def __init__(self):
         self.cells = []
 
     def insert(self, i, value):
         self.cells.insert(i, value)
+
+    def delete(self, i):
+        del self.cells[i]
 
 
 class LinkedNode:
@@ -83,19 +87,44 @@ class LinkedList:
             prev.next = LinkedNode(value, prev.next)
         self.length += 1
 
+    def delete(self, i):
+        if i == 0:
+            self.head = self.head.next
+            if self.length == 1:
+                self.tail = None
+        else:
+            prev = self.head
+            for _ in range(i - 1):
+                prev = prev.next
+            prev.next = prev.next.next
+            if i == self.length - 1:
+                self.tail = prev
+        self.length -= 1
 
-def array_operations(indices):
-    """Cells i..k change when inserting at i into k items, plus 1."""
-    return sum(k - i + 2 for k, i in enumerate(indices))
+
+# A plan is (indices, pairs): first insert at every index in indices, then for
+# every (i, d) in pairs insert at i and delete the item at d.
+
+def array_operations(plan):
+    """Count the cells passed or changed, plus 1 for each operation."""
+    indices, pairs = plan
+    k = len(indices)
+    total = sum(size - i + 2 for size, i in enumerate(indices))
+    # Inserting into k items touches cells i..k. Deleting from the resulting
+    # k+1 items touches cells d..k.
+    return total + sum((k - i + 2) + (k - d + 2) for i, d in pairs)
 
 
-def linked_operations(indices):
-    """Nodes passed in the search, the new node, plus 1."""
-    total = 0
-    for k, i in enumerate(indices):
-        passed = 1 if 0 < i == k else i    # the end is reached through tail
-        total += passed + 2
-    return total
+def linked_operations(plan):
+    """Count the nodes passed, including the new or deleted one, plus 1 each."""
+    def insertion(size, i):
+        passed = 1 if 0 < i == size else i    # the end is reached through tail
+        return passed + 2
+
+    indices, pairs = plan
+    k = len(indices)
+    total = sum(insertion(size, i) for size, i in enumerate(indices))
+    return total + sum(insertion(k, i) + (d + 2) for i, d in pairs)
 
 
 # --- One run ---
@@ -105,14 +134,16 @@ def experiment_1(n, i):
     return list(range(i)) + [i] * (n - i)
 
 
-def run(name, indices):
-    """Insert at the given indices. Return (tree columns, operations, ms)."""
+def run(name, plan):
+    """Carry out the plan. Return (tree columns, operations, ms)."""
+    indices, pairs = plan
     gc.collect()
     gc.disable()    # keep garbage collection pauses out of the measurement
     try:
         if name in ("A", "B", "C"):
             tree = TreeList(name == "C")
             insert = tree.insert if name == "A" else tree.finger_insert
+            retrieve = tree.retrieve if name == "A" else tree.finger_retrieve
             search = rotations = heights = sizes = 0
             start = perf_counter()
             for i in indices:
@@ -121,17 +152,31 @@ def run(name, indices):
                 rotations += r
                 heights += h
                 sizes += u
+            for i, d in pairs:
+                _, s, r, h, u = insert(i, "x")
+                search += s
+                rotations += r
+                heights += h
+                sizes += u
+                # delete needs the node itself, so its search is counted too.
+                node, s = retrieve(d)
+                search += s
+                tree.delete(node)
             ms = (perf_counter() - start) * 1000
             columns = [tree.get_height(), rotations, heights, sizes]
             return columns, search + rotations + heights + sizes, ms
 
-        insert = (ArrayList() if name == "array" else LinkedList()).insert
+        items = ArrayList() if name == "array" else LinkedList()
+        insert, delete = items.insert, items.delete
         start = perf_counter()
         for i in indices:
             insert(i, "x")
+        for i, d in pairs:
+            insert(i, "x")
+            delete(d)
         ms = (perf_counter() - start) * 1000
         count = array_operations if name == "array" else linked_operations
-        return [], count(indices), ms
+        return [], count(plan), ms
     finally:
         gc.enable()
 
@@ -153,16 +198,22 @@ def rows_of(question, max_n):
     return "n", doubling(5, max_n)
 
 
-def indices_for(question, x, max_n, repeat):
+def plan_for(question, x, max_n, repeat):
     if question == 2:
-        return experiment_1(max_n, x)
+        return experiment_1(max_n, x), []
     if question == 3:
-        return experiment_1(x, 0)
+        return experiment_1(x, 0), []
     if question == 4:
-        return list(range(x))
+        return list(range(x)), []
     # The seed makes all five structures receive the same random indices.
     rng = random.Random(f"{x}/{repeat}")
-    return [rng.randint(0, k) for k in range(x)]
+    if question == 5:
+        return [rng.randint(0, k) for k in range(x)], []
+    # Question 6: insertion indices are 0..half. The insertion makes the size
+    # half + 1, so deletion indices are also 0..half.
+    half = x // 2
+    return ([rng.randint(0, k) for k in range(half)],
+            [(rng.randint(0, half), rng.randint(0, half)) for _ in range(half)])
 
 
 def table_path(folder, question, name):
@@ -174,7 +225,7 @@ def run_table(question, name, args):
     x_name, values = rows_of(question, args.max_n)
     is_tree = name in ("A", "B", "C")
     header = [x_name] + (TREE_COLUMNS if is_tree else []) + [OPS, MS]
-    repeats = args.repeats if question == 5 else 1
+    repeats = args.repeats if question in (5, 6) else 1
     ms_per_operation = 0
 
     with open(table_path(args.out, question, name), "w",
@@ -185,7 +236,7 @@ def run_table(question, name, args):
             if not is_tree:
                 # Predict from the previous row, to avoid starting endless runs.
                 count = array_operations if name == "array" else linked_operations
-                operations = sum(count(indices_for(question, x, args.max_n, r))
+                operations = sum(count(plan_for(question, x, args.max_n, r))
                                  for r in range(repeats)) / repeats
                 minutes = operations * ms_per_operation * repeats / 60000
                 if minutes > args.max_minutes:
@@ -195,7 +246,7 @@ def run_table(question, name, args):
                           flush=True)
                     continue
 
-            results = [run(name, indices_for(question, x, args.max_n, r))
+            results = [run(name, plan_for(question, x, args.max_n, r))
                        for r in range(repeats)]
             rows = [columns + [operations, ms] for columns, operations, ms in results]
             means = rows[0] if repeats == 1 else [
@@ -261,14 +312,14 @@ def draw_question(question, folder):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run experiment 1 (questions 2-5).")
+    parser = argparse.ArgumentParser(description="Run experiments 1 and 2 (questions 2-6).")
     parser.add_argument("-q", "--questions", type=int, nargs="+",
-                        choices=(2, 3, 4, 5), default=[2, 3, 4, 5])
+                        choices=(2, 3, 4, 5, 6), default=[2, 3, 4, 5, 6])
     parser.add_argument("-s", "--structures", nargs="+",
                         choices=list(STRUCTURES), default=list(STRUCTURES))
     parser.add_argument("--max-n", type=int, default=400_000)
     parser.add_argument("--repeats", type=int, default=20,
-                        help="random runs per row in question 5")
+                        help="random runs per row in questions 5 and 6")
     parser.add_argument("--max-minutes", type=float, default=20,
                         help="skip array/linked rows predicted to take longer")
     parser.add_argument("--out", type=Path, default=None)
